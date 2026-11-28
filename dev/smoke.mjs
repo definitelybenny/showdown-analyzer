@@ -3,7 +3,7 @@
 import { launch } from './browser.mjs';
 
 const base = process.argv[2] || 'http://127.0.0.1:5179/harness.html';
-const views = ['games', 'sets', 'usage', 'matchups', 'moves', 'guide', 'settings'];
+const views = ['games', 'sets', 'usage', 'matchups', 'moves', 'threats', 'guide', 'settings'];
 const failures = [];
 const check = (ok, msg) => {
 	if (!ok) failures.push(msg);

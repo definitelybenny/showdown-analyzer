@@ -21,6 +21,8 @@ import { renderSets } from './views/sets.js';
 import { renderUsage } from './views/usage.js';
 import { renderMatchups } from './views/matchups.js';
 import { renderMoves } from './views/moves.js';
+import { renderThreats } from './views/threats.js';
+import { rivalHistory } from '../core/threats.js';
 import { renderGuide } from './views/guide.js';
 import { renderSettings, DEFAULT_TRACKED_FORMATS } from './views/settings.js';
 
@@ -37,10 +39,13 @@ export const VIEWS = [
 	{ id: 'sets', label: 'Sets', render: renderSets, filters: true, reviewed: false },
 	{ id: 'usage', label: 'Usage', render: renderUsage, filters: true, reviewed: false },
 	{ id: 'matchups', label: 'Matchups', render: renderMatchups, filters: true, reviewed: false },
+	{ id: 'threats', label: 'Threats', render: renderThreats, filters: true, reviewed: false },
 	{ id: 'moves', label: 'Moves', render: renderMoves, filters: true, reviewed: false },
 	{ id: 'guide', label: 'Guide', render: renderGuide, filters: false },
 	{ id: 'settings', label: 'Settings', render: renderSettings, filters: false },
 ];
+
+const toIDLite = x => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const stripRaw = g => {
 	const { rawLog, rawEnc, ...rest } = g;
@@ -217,6 +222,14 @@ export function mountApp(rootEl, opts) {
 		const live = (cs.live || []).filter(l => l && l.state !== 'saved');
 		if (cs.userName) status.appendChild(h('span', { text: 'Recording as ' + cs.userName }));
 		if (live.length) status.appendChild(h('span', { class: 'sa-live', text: `Live: ${live.map(l => (l.players || []).join(' vs ') || l.roomid).join(', ')}${live[0].turn ? ` (turn ${live[0].turn})` : ''}` }));
+		// have we played this opponent before?
+		for (const l of live) {
+			for (const name of l.players || []) {
+				if (!name || toIDLite(name) === toIDLite(cs.userName)) continue;
+				const r = rivalHistory(data.all, name);
+				if (r) status.appendChild(h('span', { class: 'sa-banner', text: `You have played ${r.name} before: ${r.record.w}-${r.record.l} in ${r.games.length} game${r.games.length === 1 ? '' : 's'}.` }));
+			}
+		}
 		if (cs.savedCount) status.appendChild(h('span', { text: `${cs.savedCount} saved this session` }));
 		if (cs.hint) status.appendChild(h('span', { class: 'sa-banner', style: 'flex:1 0 100%', text: cs.hint }));
 		if (cs.errors && cs.errors.length) status.appendChild(h('span', { class: 'sa-delta-down', title: cs.errors.map(e => (e && e.message) || String(e)).join('\n'), text: `${cs.errors.length} capture error${cs.errors.length === 1 ? '' : 's'}` }));

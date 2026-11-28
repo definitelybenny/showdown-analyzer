@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Analyzer
 // @namespace    showdown-analyzer
-// @version      0.4.1
+// @version      0.5.0
 // @description  Records and analyzes VGC battles inside Pokemon Showdown
 // @match        https://play.pokemonshowdown.com/*
 // @run-at       document-start
@@ -36,7 +36,7 @@
   }
   function describeMissing(win = globalThis) {
     const client = detectClient(win);
-    const need = (obj, names, prefix) => names.filter((n) => !(obj && isFn(obj[n]))).map((n) => prefix + "." + n);
+    const need = (obj, names2, prefix) => names2.filter((n) => !(obj && isFn(obj[n]))).map((n) => prefix + "." + n);
     if (client === "classic") {
       const m = need(win.app, ["_addRoom"], "app");
       for (const k of ["rooms", "topbar", "roomList", "sideRoomList"]) if (!win.app[k]) m.push("app." + k);
@@ -678,11 +678,11 @@
       r.onblocked = () => reject(new Error("Database upgrade blocked by another open tab"));
     });
   }
-  async function withTx(db, names, mode2, fn) {
-    const tx = db.transaction(names, mode2);
+  async function withTx(db, names2, mode2, fn) {
+    const tx = db.transaction(names2, mode2);
     const done = txDone(tx);
     const stores = {};
-    for (const n of [].concat(names)) stores[n] = tx.objectStore(n);
+    for (const n of [].concat(names2)) stores[n] = tx.objectStore(n);
     let result;
     try {
       result = await fn(stores);
@@ -1990,8 +1990,8 @@
     /** Summary for the status view. */
     info() {
       const g = this.parser.g;
-      const names = [g.players.p1 && g.players.p1.name, g.players.p2 && g.players.p2.name].filter(Boolean);
-      return { roomid: this.roomid, state: this.state, players: names, format: g.format, turn: g.turns, partial: this.partial };
+      const names2 = [g.players.p1 && g.players.p1.name, g.players.p2 && g.players.p2.name].filter(Boolean);
+      return { roomid: this.roomid, state: this.state, players: names2, format: g.format, turn: g.turns, partial: this.partial };
     }
     feed(lines) {
       let ended = false;
@@ -2440,7 +2440,7 @@
   }
   function usage(games2) {
     const rows = /* @__PURE__ */ new Map();
-    const names = nameBook();
+    const names2 = nameBook();
     const dec = (games2 || []).filter(isDecided);
     const mk = () => ({
       on: 0,
@@ -2459,7 +2459,7 @@
     for (const g of dec) {
       const s = side(g);
       const win = g.result === "win" ? 1 : 0;
-      for (const r of g.roster[s] || []) names.note(keyOf(r.species), r.species);
+      for (const r of g.roster[s] || []) names2.note(keyOf(r.species), r.species);
       for (const k of keys(g.roster[s])) {
         const r = bump(rows, k, mk);
         r.on++;
@@ -2481,7 +2481,7 @@
     }
     const out = [...rows].map(([k, r]) => ({
       key: k,
-      species: names.get(k),
+      species: names2.get(k),
       on: r.on,
       brought: r.brought,
       broughtPct: r.on ? r.brought / r.on : null,
@@ -2519,12 +2519,12 @@
   }
   function opposing(games2) {
     const rows = /* @__PURE__ */ new Map();
-    const names = nameBook();
+    const names2 = nameBook();
     const dec = (games2 || []).filter(isDecided);
     for (const g of dec) {
       const o = oppSide(g);
       const win = g.result === "win";
-      for (const r of g.roster[o] || []) names.note(keyOf(r.species), r.species);
+      for (const r of g.roster[o] || []) names2.note(keyOf(r.species), r.species);
       const brought = new Set(keys(g.picks[o]));
       for (const k of keys(g.roster[o])) {
         const r = bump(rows, k, () => ({ on: 0, brought: 0, w: 0, l: 0, bw: 0, bl: 0 }));
@@ -2540,7 +2540,7 @@
     }
     const out = [...rows].map(([k, r]) => ({
       key: k,
-      species: names.get(k),
+      species: names2.get(k),
       on: r.on,
       brought: r.brought,
       attendance: r.on ? r.brought / r.on : null,
@@ -2584,14 +2584,14 @@
   }
   function moveUsage(games2, who = "me") {
     const rows = /* @__PURE__ */ new Map();
-    const names = nameBook();
+    const names2 = nameBook();
     for (const g of (games2 || []).filter((g2) => g2.result === "win" || g2.result === "loss")) {
       const s = who === "opp" ? oppSide(g) : side(g);
       const sheet = /* @__PURE__ */ new Map();
       for (const t of g.teams && g.teams[s] || []) sheet.set(keyOf(t.species), new Set((t.moves || []).map(toID)));
       for (const [sp, mv] of Object.entries(g.moves && g.moves[s] || {})) {
         const k = keyOf(sp);
-        names.note(k, sp);
+        names2.note(k, sp);
         const r = bump(rows, k, () => ({ games: 0, sheetGames: 0, moves: /* @__PURE__ */ new Map(), setMoves: /* @__PURE__ */ new Set() }));
         r.games++;
         const set = sheet.get(k);
@@ -2613,7 +2613,7 @@
       }));
       moves.sort((a, b) => b.count - a.count || a.move.localeCompare(b.move));
       const total = moves.reduce((a, m) => a + m.count, 0);
-      return { key: k, species: names.get(k), games: r.games, sheetGames: r.sheetGames, total, moves: moves.map((m) => ({ ...m, pct: total ? m.count / total : 0 })) };
+      return { key: k, species: names2.get(k), games: r.games, sheetGames: r.sheetGames, total, moves: moves.map((m) => ({ ...m, pct: total ? m.count / total : 0 })) };
     });
     out.sort((a, b) => b.games - a.games || a.species.localeCompare(b.species));
     return out;
@@ -3777,6 +3777,160 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     );
   }
 
+  // src/core/threats.js
+  var oppOf = (g) => g.opp || ((g.side || "p1") === "p1" ? "p2" : "p1");
+  var UTILITY = {
+    "Fake Out": "flinches one of your Pokemon on turn 1",
+    "Trick Room": "reverses speed order",
+    Tailwind: "doubles their team's speed",
+    Taunt: "stops your support moves",
+    "Icy Wind": "lowers your speed",
+    "Parting Shot": "weakens your attacker and switches out",
+    "Follow Me": "redirects your attacks",
+    "Rage Powder": "redirects your attacks",
+    "Helping Hand": "boosts their partner's attack",
+    "Spore": "puts a target to sleep",
+    "Will-O-Wisp": "burns your physical attackers",
+    "Encore": "locks your Pokemon into one move",
+    "Wide Guard": "blocks spread moves",
+    "Imprison": "blocks moves you share"
+  };
+  var bumpMap = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  var top = (m, n) => [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, n).map(([name, count]) => ({ name, count }));
+  function lossMoves(games2, { minLosses = 3, limit = 6 } = {}) {
+    const dec = (games2 || []).filter(isDecided);
+    const losses = dec.filter((g) => g.result === "loss");
+    const wins = dec.filter((g) => g.result === "win");
+    if (losses.length < minLosses) return [];
+    const count = (list) => {
+      const m = /* @__PURE__ */ new Map();
+      for (const g of list) {
+        const seen = /* @__PURE__ */ new Set();
+        for (const mv of Object.values(g.moves && g.moves[oppOf(g)] || {})) for (const name of Object.keys(mv)) seen.add(name);
+        seen.forEach((n) => bumpMap(m, n));
+      }
+      return m;
+    };
+    const lm = count(losses);
+    const wm = count(wins);
+    return [...lm].map(([move, lossGames]) => {
+      const winGames = wm.get(move) || 0;
+      return { move, lossGames, winGames, lossPct: lossGames / losses.length, winPct: wins.length ? winGames / wins.length : 0, note: UTILITY[move] || "" };
+    }).filter((r) => r.lossGames >= minLosses && r.lossPct - r.winPct >= 0.15).sort((a, b) => b.lossPct - b.winPct - (a.lossPct - a.winPct) || b.lossGames - a.lossGames).slice(0, limit);
+  }
+  function threatProfiles(games2, { minN = DEFAULT_MIN_MATCHUP, limit = 8 } = {}) {
+    const dec = (games2 || []).filter(isDecided);
+    const losses = dec.filter((g) => g.result === "loss").length;
+    const rows = /* @__PURE__ */ new Map();
+    for (const g of dec) {
+      const o = oppOf(g);
+      const sheet = new Map((g.teams && g.teams[o] || []).map((t) => [keyOf(t.species), t]));
+      const used = g.moves && g.moves[o] || {};
+      const usedBy = new Map(Object.entries(used).map(([sp, mv]) => [keyOf(sp), mv]));
+      for (const k of new Set((g.roster && g.roster[o] || []).map((r) => keyOf(r.species)))) {
+        let r = rows.get(k);
+        if (!r) rows.set(k, r = { key: k, species: k, games: [], items: /* @__PURE__ */ new Map(), abilities: /* @__PURE__ */ new Map(), moves: /* @__PURE__ */ new Map(), tera: /* @__PURE__ */ new Map(), sheets: 0 });
+        r.games.push(g);
+        const t = sheet.get(k);
+        if (t) {
+          r.sheets++;
+          r.species = t.species;
+          if (t.item) bumpMap(r.items, t.item);
+          if (t.ability) bumpMap(r.abilities, t.ability);
+          if (t.teraType) bumpMap(r.tera, t.teraType);
+          for (const m of t.moves || []) bumpMap(r.moves, m);
+        } else {
+          for (const m of Object.keys(usedBy.get(k) || {})) bumpMap(r.moves, m);
+        }
+      }
+    }
+    return [...rows.values()].map((r) => {
+      const rec2 = record(r.games);
+      const moves = top(r.moves, 4);
+      return {
+        key: r.key,
+        species: r.species,
+        on: r.games.length,
+        record: rec2,
+        sheets: r.sheets,
+        lossShare: losses ? rec2.l / losses : 0,
+        items: top(r.items, 2),
+        abilities: top(r.abilities, 1),
+        moves,
+        tera: top(r.tera, 2),
+        utility: [...r.moves.keys()].filter((m) => UTILITY[m]).map((m) => ({ move: m, why: UTILITY[m] }))
+      };
+    }).filter((r) => r.on >= minN && r.record.l > 0).sort((a, b) => b.record.l - a.record.l || a.record.rate - b.record.rate || b.on - a.on).slice(0, limit);
+  }
+  function rivalHistory(games2, name) {
+    const id = toID(name);
+    if (!id) return null;
+    const hit = (games2 || []).filter((g) => g.players && g.players[oppOf(g)] && g.players[oppOf(g)].id === id).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    if (!hit.length) return null;
+    return { name: hit[0].players[oppOf(hit[0])].name || name, record: record(hit), games: hit };
+  }
+
+  // src/ui/views/threats.js
+  var names = (list) => list.map((x) => x.name).join(", ");
+  function profileCard(r, minN) {
+    const runs = [names(r.items), names(r.abilities)].filter(Boolean).join(" \xB7 ");
+    return h(
+      "li",
+      { class: "sa-card" },
+      h(
+        "div",
+        { class: "sa-row" },
+        pokeIcon(r.species),
+        h("div", { class: "sa-grow" }, h("div", { class: "sa-title", text: r.species }), h("div", { class: "sa-sub", text: `${r.record.w}-${r.record.l} against it, on their team ${r.on} times` })),
+        winRate(r.record, minN)
+      ),
+      r.sheets ? h("div", { class: "sa-mon-moves", text: [runs, r.moves.length ? "Moves: " + names(r.moves) : "", r.tera.length ? "Tera: " + names(r.tera) : ""].filter(Boolean).join(" | ") }) : h("div", { class: "sa-sub", text: "No team sheet seen for this one. Moves shown are only what it used." }),
+      r.utility.length ? h("div", { class: "sa-row", style: "margin-top:4px;flex-wrap:wrap" }, r.utility.map((u) => chip(u.move, { title: u.why }))) : null
+    );
+  }
+  function rivalPanel(c) {
+    const ui = c.state.ui;
+    const input = h("input", { type: "text", placeholder: "Opponent username", "aria-label": "Opponent username", value: ui.rival || "" });
+    const go = () => {
+      ui.rival = input.value.trim();
+      c.actions.render();
+    };
+    input.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), go()));
+    const res = ui.rival ? rivalHistory(c.all, ui.rival) : null;
+    return h(
+      "div",
+      { class: "sa-card" },
+      h("b", { text: "Played them before?" }),
+      h("div", { class: "sa-row", style: "margin-top:4px" }, input, btn("Look up", go)),
+      ui.rival && !res ? h("div", { class: "sa-sub", text: `No games against ${ui.rival} yet.` }) : null,
+      res ? [
+        h("div", { class: "sa-sub", style: "margin-top:6px", text: `${res.name}: ${res.record.w}-${res.record.l} in ${res.games.length} game${res.games.length === 1 ? "" : "s"}` }),
+        ...res.games.slice(0, 8).map((g) => h("div", { class: "sa-mini" }, resultBadge(g.result), h("span", { class: "sa-grow sa-sub", text: `${fmtDate(g.ts)} \xB7 ${shortFormat(g.format)}` }), btn("Open", () => c.actions.openGame(g.roomid), { class: "sa-small" })))
+      ] : null
+    );
+  }
+  function renderThreats(c) {
+    if (!c.all.length) return emptyState("No games yet", "Play a few VGC games. Once you have lost some, this page shows which opposing Pokemon and moves beat you.");
+    const profiles = threatProfiles(c.games, { minN: c.minMatchup });
+    const moves = lossMoves(c.games);
+    return h(
+      "div",
+      {},
+      h("div", { class: "sa-note", text: "This page looks at your losses and asks what the other side kept doing. It gets better with open team sheets and more games." }),
+      h("h3", { class: "sa-h3" }, "Moves that keep showing up when you lose", h("span", { class: "sa-h3-sub", text: "needs 3+ losses" })),
+      moves.length ? h("div", { class: "sa-card" }, moves.map((m) => h(
+        "div",
+        { class: "sa-mini" },
+        h("span", { class: "sa-grow" }, h("b", { text: m.move }), m.note ? h("span", { class: "sa-sub", text: " - " + m.note }) : null),
+        h("span", { class: "sa-sub", text: `${Math.round(m.lossPct * 100)}% of losses vs ${Math.round(m.winPct * 100)}% of wins` })
+      ))) : h("div", { class: "sa-sub", text: "Nothing stands out yet. This needs at least 3 losses and a move that shows up much more in them than in your wins." }),
+      h("h3", { class: "sa-h3" }, "Pokemon that beat you", h("span", { class: "sa-h3-sub" }, tip("faded", "low n"), ` = fewer than ${c.minMatchup} games`)),
+      profiles.length ? h("ul", { class: "sa-list" }, profiles.map((r) => profileCard(r, c.minMatchup))) : h("div", { class: "sa-sub", text: `No opposing Pokemon has beaten you ${c.minMatchup} or more times yet.` }),
+      h("h3", { class: "sa-h3", text: "Opponent history" }),
+      rivalPanel(c)
+    );
+  }
+
   // src/ui/views/guide.js
   function renderGuide() {
     return h(
@@ -4044,10 +4198,12 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     { id: "sets", label: "Sets", render: renderSets, filters: true, reviewed: false },
     { id: "usage", label: "Usage", render: renderUsage, filters: true, reviewed: false },
     { id: "matchups", label: "Matchups", render: renderMatchups, filters: true, reviewed: false },
+    { id: "threats", label: "Threats", render: renderThreats, filters: true, reviewed: false },
     { id: "moves", label: "Moves", render: renderMoves, filters: true, reviewed: false },
     { id: "guide", label: "Guide", render: renderGuide, filters: false },
     { id: "settings", label: "Settings", render: renderSettings, filters: false }
   ];
+  var toIDLite = (x) => String(x || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   var stripRaw = (g) => {
     const { rawLog, rawEnc, ...rest } = g;
     return rest;
@@ -4216,6 +4372,13 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
       const live = (cs.live || []).filter((l) => l && l.state !== "saved");
       if (cs.userName) status2.appendChild(h("span", { text: "Recording as " + cs.userName }));
       if (live.length) status2.appendChild(h("span", { class: "sa-live", text: `Live: ${live.map((l) => (l.players || []).join(" vs ") || l.roomid).join(", ")}${live[0].turn ? ` (turn ${live[0].turn})` : ""}` }));
+      for (const l of live) {
+        for (const name of l.players || []) {
+          if (!name || toIDLite(name) === toIDLite(cs.userName)) continue;
+          const r = rivalHistory(data.all, name);
+          if (r) status2.appendChild(h("span", { class: "sa-banner", text: `You have played ${r.name} before: ${r.record.w}-${r.record.l} in ${r.games.length} game${r.games.length === 1 ? "" : "s"}.` }));
+        }
+      }
       if (cs.savedCount) status2.appendChild(h("span", { text: `${cs.savedCount} saved this session` }));
       if (cs.hint) status2.appendChild(h("span", { class: "sa-banner", style: "flex:1 0 100%", text: cs.hint }));
       if (cs.errors && cs.errors.length) status2.appendChild(h("span", { class: "sa-delta-down", title: cs.errors.map((e) => e && e.message || String(e)).join("\n"), text: `${cs.errors.length} capture error${cs.errors.length === 1 ? "" : "s"}` }));
@@ -4328,7 +4491,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
   }
 
   // src/main.js
-  var VERSION = true ? "0.4.1" : "dev";
+  var VERSION = true ? "0.5.0" : "dev";
   var repoPromise = null;
   var capture = null;
   var app = null;
