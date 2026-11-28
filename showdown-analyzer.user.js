@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Analyzer
 // @namespace    showdown-analyzer
-// @version      0.4.0
+// @version      0.4.1
 // @description  Records and analyzes VGC battles inside Pokemon Showdown
 // @match        https://play.pokemonshowdown.com/*
 // @run-at       document-start
@@ -423,8 +423,7 @@
   var CSS = `
 #${BTN_ID}{display:none}
 #${BTN_ID}.sa-launch-float{position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:99999;list-style:none}
-#${BTN_ID} a,#${BTN_ID} button{cursor:pointer}
-#${BTN_ID} button{font:12px/1.2 Verdana,sans-serif;font-weight:bold;padding:3px 10px;border:1px solid #2b5282;border-radius:4px;color:#fff;background:#3d6ea8}
+#${BTN_ID} a{cursor:pointer}
 `;
   var HOSTS = ["#header .tabbar.maintabbar ul", "#header .tabbar ul", ".tabbar.maintabbar ul", ".tabbar ul"];
   function findHost(doc) {
@@ -445,19 +444,29 @@
       if (btn2) return;
       btn2 = doc.createElement("li");
       btn2.id = BTN_ID;
-      const b = doc.createElement("button");
-      b.type = "button";
-      b.className = "button";
-      b.textContent = "Analyzer";
+      const b = doc.createElement("a");
+      b.className = "button roomtab";
+      b.setAttribute("role", "button");
+      b.setAttribute("tabindex", "0");
       b.title = "Open the Showdown Analyzer";
-      b.addEventListener("click", (e) => {
+      const icon = doc.createElement("i");
+      icon.className = "fa fa-bar-chart";
+      const label = doc.createElement("span");
+      label.textContent = "Analyzer";
+      b.appendChild(icon);
+      b.appendChild(doc.createTextNode(" "));
+      b.appendChild(label);
+      const go = (e) => {
+        e.preventDefault();
         e.stopPropagation();
         try {
           open();
         } catch (err) {
           console.error("[Showdown Analyzer] reopen failed", err);
         }
-      });
+      };
+      b.addEventListener("click", go);
+      b.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && go(e));
       btn2.appendChild(b);
     };
     const place = () => {
@@ -4319,7 +4328,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
   }
 
   // src/main.js
-  var VERSION = true ? "0.4.0" : "dev";
+  var VERSION = true ? "0.4.1" : "dev";
   var repoPromise = null;
   var capture = null;
   var app = null;
