@@ -125,6 +125,24 @@ test('openTab: classic opens immediately, onReady gets the root now and later', 
 	assert.equal(seen[0].id, 'sa-root');
 });
 
+test('openTab: closing the tab resets state so it can be reopened and focused', () => {
+	const win = mockClassicWin();
+	openTab({ win });
+	const room = win.app.rooms['view-showdownanalyzer'];
+	room.destroy();
+	assert.equal(getTabMode(), null);
+	openTab({ win, focus: true });
+	assert.equal(getTabMode(), 'classic');
+	assert.equal(win.app.focusRoomRight.calls.length, 1);
+});
+
+test('openTab: a focus request while already open brings the tab forward', () => {
+	const win = mockClassicWin();
+	openTab({ win });
+	openTab({ win, focus: true });
+	assert.equal(win.app.focusRoomRight.calls.length, 1);
+});
+
 test('openTab: waits for the client, then opens it (fake timers)', () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	const win = { document: mockDoc(), location: { pathname: '/' }, history: {} };

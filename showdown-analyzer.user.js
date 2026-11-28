@@ -418,6 +418,61 @@
     else doc.addEventListener("DOMContentLoaded", build, { once: true });
   }
 
+  // src/host/launcher.js
+  var BTN_ID = "sa-launcher";
+  var CSS = `
+#${BTN_ID}{position:fixed;left:10px;bottom:10px;z-index:99999;display:none;padding:5px 10px;cursor:pointer;
+font:12px/1.2 Verdana,sans-serif;font-weight:bold;color:#fff;background:#3d6ea8;border:1px solid #2b5282;border-radius:14px;
+box-shadow:0 1px 5px rgba(0,0,0,.35)}
+#${BTN_ID}:hover{background:#4a80c0}
+`;
+  function startLauncher({ isOpen, open, win = globalThis, pollMs = 2e3 }) {
+    const doc = win.document;
+    if (!doc || typeof doc.createElement !== "function") return { refresh() {
+    }, destroy() {
+    } };
+    let btn2 = null;
+    let timer2 = null;
+    const ensure = () => {
+      if (btn2 || !doc.body) return;
+      const style = doc.createElement("style");
+      style.textContent = CSS;
+      btn2 = doc.createElement("button");
+      btn2.id = BTN_ID;
+      btn2.type = "button";
+      btn2.textContent = "Analyzer";
+      btn2.title = "Open the Showdown Analyzer";
+      btn2.addEventListener("click", () => {
+        try {
+          open();
+        } catch (err) {
+          console.error("[Showdown Analyzer] reopen failed", err);
+        }
+      });
+      doc.body.appendChild(style);
+      doc.body.appendChild(btn2);
+    };
+    const apply = () => {
+      ensure();
+      if (btn2) btn2.style.display = isOpen() ? "none" : "block";
+    };
+    const refresh = () => {
+      apply();
+      setTimeout(apply, 150);
+    };
+    const poll = typeof setInterval === "function" ? setInterval(apply, pollMs) : null;
+    if (poll && poll.unref) poll.unref();
+    if (doc.body) apply();
+    else doc.addEventListener("DOMContentLoaded", apply, { once: true });
+    return {
+      refresh,
+      destroy() {
+        if (poll) clearInterval(poll);
+        if (btn2) btn2.remove();
+      }
+    };
+  }
+
   // src/host/tab.js
   var mode = null;
   var root = null;
@@ -426,6 +481,7 @@
   var readyFns = [];
   function setRoot(el) {
     root = el;
+    launcher.refresh();
     for (const fn of readyFns.slice()) callReady(fn, el);
   }
   function callReady(fn, el) {
@@ -457,20 +513,30 @@
   function getTabDiagnostic() {
     return reason;
   }
+  function handleClosed() {
+    root = null;
+    mode = null;
+    launcher.refresh();
+  }
+  var launcher = startLauncher({
+    isOpen: () => !!getRoot(),
+    open: () => openTab({ focus: true })
+  });
   function toFloating(win, why) {
     mode = "floating";
     reason = why;
     console.warn("[Showdown Analyzer] mode: floating panel (" + why + ")");
-    openFloating(win, { reason: why, onRoot: setRoot, onClosed: () => {
-      root = null;
-    } });
+    openFloating(win, { reason: why, onRoot: setRoot, onClosed: handleClosed });
   }
   function openTab({ win = globalThis, focus = false, pollMs = 500, waitMs = 3e4 } = {}) {
     if (pending) {
       pending.focus = pending.focus || focus;
       return;
     }
-    if (mode) return;
+    if (mode) {
+      if (focus && mode !== "floating") reopen(win);
+      return;
+    }
     const job = pending = { focus, elapsed: 0 };
     const attempt2 = () => {
       const client = detectClient(win);
@@ -480,9 +546,7 @@
         pending = null;
         try {
           if (classic) {
-            const tab = openClassicTab(win, { focus: job.focus, onClosed: () => {
-              root = null;
-            } });
+            const tab = openClassicTab(win, { focus: job.focus, onClosed: handleClosed });
             mode = "classic";
             setRoot(tab.root);
           } else {
@@ -493,9 +557,7 @@
                 const el = getRoot(win);
                 if (el) setRoot(el);
               },
-              onClosed: () => {
-                root = null;
-              }
+              onClosed: handleClosed
             });
           }
         } catch (err) {
@@ -515,6 +577,17 @@
       }, pollMs);
     };
     attempt2();
+  }
+  function reopen(win) {
+    try {
+      if (mode === "classic") openClassicTab(win, { focus: true, onClosed: handleClosed });
+      else if (mode === "preact") openPreactTab(win, { focus: true, onReady: () => {
+        const el = getRoot(win);
+        if (el) setRoot(el);
+      }, onClosed: handleClosed });
+    } catch (err) {
+      console.error("[Showdown Analyzer] reopening the tab failed", err);
+    }
   }
 
   // src/store/idb.js
@@ -2600,7 +2673,7 @@
   // src/ui/style.css.js
   var STYLE_ID = "sa-ui-style";
   var R = "#" + ROOT_ID;
-  var CSS = `
+  var CSS2 = `
 ${R}{
   --sa-fg:#222; --sa-muted:#6b6b6b; --sa-border:rgba(0,0,0,.16); --sa-card:rgba(0,0,0,.035); --sa-card2:rgba(0,0,0,.07);
   --sa-accent:#2f66ad; --sa-accent-fg:#fff; --sa-good:#237a36; --sa-mid:#8a6400; --sa-bad:#b3261e; --sa-input:#fff;
@@ -2747,7 +2820,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     if (doc.getElementById(STYLE_ID)) return;
     const el = doc.createElement("style");
     el.id = STYLE_ID;
-    el.textContent = CSS;
+    el.textContent = CSS2;
     (doc.head || doc.documentElement).appendChild(el);
   }
 

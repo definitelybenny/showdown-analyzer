@@ -5,6 +5,7 @@ import { ROOT_ID, classicTabReady, preactTabReady, describeMissing, detectClient
 import { openClassicTab } from './tab-classic.js';
 import { openPreactTab, resetTabUrl } from './tab-preact.js';
 import { openFloating } from './floating.js';
+import { startLauncher } from './launcher.js';
 
 export { resetTabUrl };
 
@@ -16,6 +17,7 @@ const readyFns = [];
 
 function setRoot(el) {
 	root = el;
+	launcher.refresh();
 	for (const fn of readyFns.slice()) callReady(fn, el);
 }
 
@@ -55,11 +57,23 @@ export function getTabDiagnostic() {
 	return reason;
 }
 
+// The tab/panel was closed by the user: forget it so openTab() can build it again, and show the launcher.
+function handleClosed() {
+	root = null;
+	mode = null;
+	launcher.refresh();
+}
+
+const launcher = startLauncher({
+	isOpen: () => !!getRoot(),
+	open: () => openTab({ focus: true }),
+});
+
 function toFloating(win, why) {
 	mode = 'floating';
 	reason = why;
 	console.warn('[Showdown Analyzer] mode: floating panel (' + why + ')');
-	openFloating(win, { reason: why, onRoot: setRoot, onClosed: () => { root = null; } });
+	openFloating(win, { reason: why, onRoot: setRoot, onClosed: handleClosed });
 }
 
 /**
@@ -71,7 +85,11 @@ export function openTab({ win = globalThis, focus = false, pollMs = 500, waitMs 
 		pending.focus = pending.focus || focus;
 		return;
 	}
-	if (mode) return;
+	if (mode) {
+		// already open: a focus request (launcher button) re-runs the idempotent open to bring it forward
+		if (focus && mode !== 'floating') reopen(win);
+		return;
+	}
 	const job = pending = { focus, elapsed: 0 };
 	const attempt = () => {
 		const client = detectClient(win);
@@ -81,7 +99,7 @@ export function openTab({ win = globalThis, focus = false, pollMs = 500, waitMs 
 			pending = null;
 			try {
 				if (classic) {
-					const tab = openClassicTab(win, { focus: job.focus, onClosed: () => { root = null; } });
+					const tab = openClassicTab(win, { focus: job.focus, onClosed: handleClosed });
 					mode = 'classic';
 					setRoot(tab.root);
 				} else {
@@ -92,7 +110,7 @@ export function openTab({ win = globalThis, focus = false, pollMs = 500, waitMs 
 							const el = getRoot(win);
 							if (el) setRoot(el);
 						},
-						onClosed: () => { root = null; },
+						onClosed: handleClosed,
 					});
 				}
 			} catch (err) {
@@ -112,6 +130,15 @@ export function openTab({ win = globalThis, focus = false, pollMs = 500, waitMs 
 		}, pollMs);
 	};
 	attempt();
+}
+
+function reopen(win) {
+	try {
+		if (mode === 'classic') openClassicTab(win, { focus: true, onClosed: handleClosed });
+		else if (mode === 'preact') openPreactTab(win, { focus: true, onReady: () => { const el = getRoot(win); if (el) setRoot(el); }, onClosed: handleClosed });
+	} catch (err) {
+		console.error('[Showdown Analyzer] reopening the tab failed', err);
+	}
 }
 
 /** Test helper: forget all state. */
