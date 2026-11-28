@@ -30,4 +30,6 @@ node scripts/build.mjs  # bundles src/ into showdown-analyzer.user.js (committed
 
 Layout: `src/core` (parser, stats, pure), `src/store` (IndexedDB), `src/host` (client hooks, tab), `src/capture` (live recording), `src/ui` (views). See [PLAN.md](PLAN.md), [RESEARCH.md](RESEARCH.md) and [docs/](docs/). UI harness: `node dev/harness.mjs && node dev/serve.mjs`.
 
+Future plans (multi-device sync, overlap with other userscripts): [docs/FUTURE-SYNC-AND-SCOPE.md](docs/FUTURE-SYNC-AND-SCOPE.md).
+
 Status: early (0.1.0). Live capture is tested against real replay fixtures; the live Tampermonkey path is being verified. Manual checklist: [docs/MANUAL-TESTS.md](docs/MANUAL-TESTS.md).
