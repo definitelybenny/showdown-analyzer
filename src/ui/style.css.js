@@ -43,6 +43,10 @@ ${R} .sa-nav{display:flex; gap:4px; overflow-x:auto; padding-bottom:4px; margin-
 ${R} .sa-tab{flex:0 0 auto}
 ${R} .sa-status{display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11px; color:var(--sa-muted); margin:2px 0 6px}
 ${R} .sa-live{color:var(--sa-accent); font-weight:bold}
+${R} .sa-coach{margin:8px 0}
+${R} .sa-coach-item{margin-top:8px; padding-left:8px; border-left:3px solid var(--sa-border)}
+${R} .sa-coach-warn{border-left-color:#c0792a}
+${R} .sa-coach-good{border-left-color:#3a8f4a}
 ${R} .sa-tip{border-bottom:1px dotted var(--sa-muted); cursor:help}
 ${R} .sa-glossary dt{font-weight:bold; margin-top:8px}
 ${R} .sa-glossary dd{margin:2px 0 0 0; color:var(--sa-muted)}

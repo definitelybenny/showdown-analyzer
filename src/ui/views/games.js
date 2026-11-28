@@ -1,6 +1,7 @@
 // Games: filtered list + detail pane (open team sheets, picks, leads, mega, rating, notes, replay).
 import { h, btn, iconRow, pokeIcon, resultBadge, stat, winRate, emptyState, fmtDate, fmtDateTime, shortFormat, replayUrl, pct } from '../components.js';
 import { summary, keyOf } from '../../core/stats.js';
+import { coach } from '../../core/coach.js';
 
 const SORTS = [['new', 'Newest first'], ['old', 'Oldest first'], ['result', 'Result'], ['opp', 'Opponent']];
 
@@ -61,6 +62,23 @@ function gameCard(g, c) {
 	);
 }
 
+function coachCard(c) {
+	const items = coach(c.games, { minN: c.minN, minMatchup: c.minMatchup });
+	if (!items.length) return null;
+	return h(
+		'div',
+		{ class: 'sa-card sa-coach' },
+		h('b', { text: 'What to work on' }),
+		items.map(i => h(
+			'div',
+			{ class: 'sa-coach-item sa-coach-' + i.tone },
+			h('div', { class: 'sa-title', text: i.title }),
+			h('div', { class: 'sa-sub', text: i.body }),
+			i.roomid ? btn('Open that game', () => c.actions.openGame(i.roomid)) : null,
+		)),
+	);
+}
+
 export function renderGames(c) {
 	if (c.state.detail) return renderGameDetail(c);
 	if (!c.all.length) {
@@ -85,6 +103,7 @@ export function renderGames(c) {
 		'div',
 		{},
 		tiles,
+		coachCard(c),
 		h('div', { class: 'sa-row', style: 'margin-bottom:6px' }, sort, h('span', { class: 'sa-sub', text: `${c.games.length} games` })),
 		h('ul', { class: 'sa-list' }, shown.slice(0, cap).map(g => gameCard(g, c))),
 		shown.length > cap ? h('div', { style: 'margin-top:8px;text-align:center' }, btn(`Show ${Math.min(50, shown.length - cap)} more`, () => { c.state.ui.gamesCap = cap + 50; c.actions.render(); })) : null,

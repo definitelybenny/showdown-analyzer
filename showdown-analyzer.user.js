@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Analyzer
 // @namespace    showdown-analyzer
-// @version      0.2.0
+// @version      0.3.0
 // @description  Records and analyzes VGC battles inside Pokemon Showdown
 // @match        https://play.pokemonshowdown.com/*
 // @run-at       document-start
@@ -421,41 +421,64 @@
   // src/host/launcher.js
   var BTN_ID = "sa-launcher";
   var CSS = `
-#${BTN_ID}{position:fixed;left:10px;bottom:10px;z-index:99999;display:none;padding:5px 10px;cursor:pointer;
-font:12px/1.2 Verdana,sans-serif;font-weight:bold;color:#fff;background:#3d6ea8;border:1px solid #2b5282;border-radius:14px;
-box-shadow:0 1px 5px rgba(0,0,0,.35)}
-#${BTN_ID}:hover{background:#4a80c0}
+#${BTN_ID}{display:none}
+#${BTN_ID}.sa-launch-float{position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:99999;list-style:none}
+#${BTN_ID} a,#${BTN_ID} button{cursor:pointer}
+#${BTN_ID} button{font:12px/1.2 Verdana,sans-serif;font-weight:bold;padding:3px 10px;border:1px solid #2b5282;border-radius:4px;color:#fff;background:#3d6ea8}
 `;
-  function startLauncher({ isOpen, open, win = globalThis, pollMs = 2e3 }) {
+  var HOSTS = ["#header .tabbar.maintabbar ul", "#header .tabbar ul", ".tabbar.maintabbar ul", ".tabbar ul"];
+  function findHost(doc) {
+    for (const sel of HOSTS) {
+      const el = doc.querySelector(sel);
+      if (el) return el;
+    }
+    return null;
+  }
+  function startLauncher({ isOpen, open, win = globalThis, pollMs = 1e3 }) {
     const doc = win.document;
     if (!doc || typeof doc.createElement !== "function") return { refresh() {
     }, destroy() {
     } };
     let btn2 = null;
-    let timer2 = null;
-    const ensure = () => {
-      if (btn2 || !doc.body) return;
-      const style = doc.createElement("style");
-      style.textContent = CSS;
-      btn2 = doc.createElement("button");
+    let styled = false;
+    const build = () => {
+      if (btn2) return;
+      btn2 = doc.createElement("li");
       btn2.id = BTN_ID;
-      btn2.type = "button";
-      btn2.textContent = "Analyzer";
-      btn2.title = "Open the Showdown Analyzer";
-      btn2.addEventListener("click", () => {
+      const b = doc.createElement("button");
+      b.type = "button";
+      b.className = "button";
+      b.textContent = "Analyzer";
+      b.title = "Open the Showdown Analyzer";
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
         try {
           open();
         } catch (err) {
           console.error("[Showdown Analyzer] reopen failed", err);
         }
       });
-      doc.body.appendChild(style);
-      doc.body.appendChild(btn2);
+      btn2.appendChild(b);
+    };
+    const place = () => {
+      if (!doc.body) return;
+      if (!styled) {
+        const style = doc.createElement("style");
+        style.textContent = CSS;
+        doc.body.appendChild(style);
+        styled = true;
+      }
+      build();
+      const host = findHost(doc);
+      const want = host || doc.body;
+      btn2.className = host ? "" : "sa-launch-float";
+      if (btn2.parentNode !== want) want.appendChild(btn2);
     };
     const apply = () => {
-      ensure();
-      if (btn2) btn2.style.display = isOpen() ? "none" : "block";
+      place();
+      if (btn2) btn2.style.display = isOpen() ? "none" : displayFor(btn2);
     };
+    const displayFor = (el) => el.className.indexOf("sa-launch-float") >= 0 ? "block" : "inline-block";
     const refresh = () => {
       apply();
       setTimeout(apply, 150);
@@ -909,10 +932,10 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
        * @returns {Promise<{updated: number, failed: {roomid: string, error: string}[]}>}
        */
       async reparseAll(parseFn) {
-        const games = await withTx(db, "games", "readonly", (s) => req(s.games.getAll()));
+        const games2 = await withTx(db, "games", "readonly", (s) => req(s.games.getAll()));
         const failed = [];
         const next = [];
-        for (const old of games) {
+        for (const old of games2) {
           try {
             if (old.rawLog === void 0) throw new Error("no raw log stored");
             const parsed = await parseFn(await decompressText(old.rawLog, old.rawEnc), old);
@@ -1606,9 +1629,9 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     const p = game.players[game.winner.side];
     return p ? p.id : null;
   }
-  function setRatings(games) {
-    for (let i = games.length - 1; i >= 0; i--) {
-      const g = games[i];
+  function setRatings(games2) {
+    for (let i = games2.length - 1; i >= 0; i--) {
+      const g = games2[i];
       const out = {};
       let any = false;
       for (const side2 of SIDES) {
@@ -1621,12 +1644,12 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     }
     return null;
   }
-  function groupSets(games, opts) {
+  function groupSets(games2, opts) {
     const meId = toID(opts && opts.me);
     const byWrapper = /* @__PURE__ */ new Map();
     const singles = [];
     const seen = /* @__PURE__ */ new Set();
-    for (const game of games || []) {
+    for (const game of games2 || []) {
       if (!game || !game.bo3) {
         if (game) singles.push(game);
         continue;
@@ -1795,8 +1818,8 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     if (theirRec.members.length && theirRec.id !== mineRec.id) teams.push(theirRec);
     return { record: record2, teams: teams.filter((t) => t.members.length) };
   }
-  function assembleSet(games, me) {
-    const { sets } = groupSets(games, { me });
+  function assembleSet(games2, me) {
+    const { sets } = groupSets(games2, { me });
     const set = sets[0];
     if (!set) return null;
     const last = set.games[set.games.length - 1];
@@ -2087,8 +2110,8 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
         await repo.putGame(record2);
         for (const t of teams) await repo.upsertTeam(t);
         if (record2.setId) {
-          const games = await repo.listGames({ setId: record2.setId });
-          const set = assembleSet(games, record2.me);
+          const games2 = await repo.listGames({ setId: record2.setId });
+          const set = assembleSet(games2, record2.me);
           if (set) await repo.putSet(set);
         }
         savedCount++;
@@ -2244,10 +2267,10 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     return { p, lo: Math.max(0, centre - half), hi: Math.min(1, centre + half) };
   }
   var isDecided = (g) => !!g && (g.result === "win" || g.result === "loss") && !g.partial;
-  function record(games) {
+  function record(games2) {
     let w = 0;
     let l = 0;
-    for (const g of games || []) {
+    for (const g of games2 || []) {
       if (!isDecided(g)) continue;
       if (g.result === "win") w++;
       else l++;
@@ -2265,9 +2288,9 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
   function teamKey(g) {
     return keys(g.roster && g.roster[side(g)] || []).sort().join("/");
   }
-  function listTeams(games) {
+  function listTeams(games2) {
     const m = /* @__PURE__ */ new Map();
-    for (const g of games || []) {
+    for (const g of games2 || []) {
       const k = teamKey(g);
       if (!k) continue;
       let t = m.get(k);
@@ -2279,10 +2302,10 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     }
     return [...m.values()].sort((a, b) => b.lastTs - a.lastTs);
   }
-  function filterGames(games, f) {
+  function filterGames(games2, f) {
     const q = f || {};
     const opps = q.opp ? (Array.isArray(q.opp) ? q.opp : [q.opp]).map(keyOf) : [];
-    return (games || []).filter((g) => {
+    return (games2 || []).filter((g) => {
       if (q.result && g.result !== q.result) return false;
       if (q.format && g.format !== q.format) return false;
       if (q.from && !(g.ts >= q.from)) return false;
@@ -2298,13 +2321,13 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
       return true;
     });
   }
-  function summary(games) {
-    const r = record(games);
-    return { total: (games || []).length, ...r, other: (games || []).length - r.n };
+  function summary(games2) {
+    const r = record(games2);
+    return { total: (games2 || []).length, ...r, other: (games2 || []).length - r.n };
   }
-  function listFormats(games) {
+  function listFormats(games2) {
     const m = /* @__PURE__ */ new Map();
-    for (const g of games || []) if (g.format) m.set(g.format, (m.get(g.format) || 0) + 1);
+    for (const g of games2 || []) if (g.format) m.set(g.format, (m.get(g.format) || 0) + 1);
     return [...m].map(([format, n]) => ({ format, games: n })).sort((a, b) => b.games - a.games);
   }
   function bump(map, k, init) {
@@ -2318,10 +2341,10 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
       if (!m.has(k)) m.set(k, name);
     }, get: (k) => m.get(k) || k };
   }
-  function usage(games) {
+  function usage(games2) {
     const rows = /* @__PURE__ */ new Map();
     const names = nameBook();
-    const dec = (games || []).filter(isDecided);
+    const dec = (games2 || []).filter(isDecided);
     const mk = () => ({
       on: 0,
       brought: 0,
@@ -2381,9 +2404,9 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     out.sort((a, b) => b.brought - a.brought || b.on - a.on || a.species.localeCompare(b.species));
     return { games: dec.length, rows: out };
   }
-  function leadPairs(games) {
+  function leadPairs(games2) {
     const m = /* @__PURE__ */ new Map();
-    for (const g of (games || []).filter(isDecided)) {
+    for (const g of (games2 || []).filter(isDecided)) {
       const lead = [...new Set((g.leads[side(g)] || []).map(keyOf))];
       if (lead.length < 2) continue;
       const pair = lead.slice(0, 2).sort();
@@ -2393,14 +2416,14 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     }
     return [...m].map(([key, r]) => ({ key, pair: r.pair, ...rec(r.w, r.l) }));
   }
-  var mostCommonLeads = (games, limit = 6) => leadPairs(games).sort((a, b) => b.n - a.n || b.w - a.w).slice(0, limit);
-  function bestLeads(games, { minN = 2, limit = 6 } = {}) {
-    return leadPairs(games).filter((r) => r.n >= minN).sort((a, b) => b.lo - a.lo || b.n - a.n).slice(0, limit);
+  var mostCommonLeads = (games2, limit = 6) => leadPairs(games2).sort((a, b) => b.n - a.n || b.w - a.w).slice(0, limit);
+  function bestLeads(games2, { minN = 2, limit = 6 } = {}) {
+    return leadPairs(games2).filter((r) => r.n >= minN).sort((a, b) => b.lo - a.lo || b.n - a.n).slice(0, limit);
   }
-  function opposing(games) {
+  function opposing(games2) {
     const rows = /* @__PURE__ */ new Map();
     const names = nameBook();
-    const dec = (games || []).filter(isDecided);
+    const dec = (games2 || []).filter(isDecided);
     for (const g of dec) {
       const o = oppSide(g);
       const win = g.result === "win";
@@ -2444,9 +2467,9 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
       low: [...ok].sort((a, b) => a.attendance - b.attendance || b.on - a.on).slice(0, limit)
     };
   }
-  function customQuery(games, speciesList) {
+  function customQuery(games2, speciesList) {
     const list = [...new Set((speciesList || []).map(keyOf))];
-    const dec = (games || []).filter(isDecided);
+    const dec = (games2 || []).filter(isDecided);
     const slots = list.map((k) => {
       const hit = dec.filter((g) => keys(g.roster[oppSide(g)]).includes(k));
       return { key: k, ...record(hit) };
@@ -2462,10 +2485,10 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
       mean: withData.length ? withData.reduce((a, s) => a + s.rate, 0) / withData.length : null
     };
   }
-  function moveUsage(games, who = "me") {
+  function moveUsage(games2, who = "me") {
     const rows = /* @__PURE__ */ new Map();
     const names = nameBook();
-    for (const g of (games || []).filter((g2) => g2.result === "win" || g2.result === "loss")) {
+    for (const g of (games2 || []).filter((g2) => g2.result === "win" || g2.result === "loss")) {
       const s = who === "opp" ? oppSide(g) : side(g);
       const sheet = /* @__PURE__ */ new Map();
       for (const t of g.teams && g.teams[s] || []) sheet.set(keyOf(t.species), new Set((t.moves || []).map(toID)));
@@ -2498,9 +2521,9 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     out.sort((a, b) => b.games - a.games || a.species.localeCompare(b.species));
     return out;
   }
-  function buildSets(games) {
+  function buildSets(games2) {
     const m = /* @__PURE__ */ new Map();
-    for (const g of games || []) {
+    for (const g of games2 || []) {
       if (!g.setId) continue;
       bump(m, g.setId, () => []).push(g);
     }
@@ -2749,6 +2772,10 @@ ${R} .sa-nav{display:flex; gap:4px; overflow-x:auto; padding-bottom:4px; margin-
 ${R} .sa-tab{flex:0 0 auto}
 ${R} .sa-status{display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11px; color:var(--sa-muted); margin:2px 0 6px}
 ${R} .sa-live{color:var(--sa-accent); font-weight:bold}
+${R} .sa-coach{margin:8px 0}
+${R} .sa-coach-item{margin-top:8px; padding-left:8px; border-left:3px solid var(--sa-border)}
+${R} .sa-coach-warn{border-left-color:#c0792a}
+${R} .sa-coach-good{border-left-color:#3a8f4a}
 ${R} .sa-tip{border-bottom:1px dotted var(--sa-muted); cursor:help}
 ${R} .sa-glossary dt{font-weight:bold; margin-top:8px}
 ${R} .sa-glossary dd{margin:2px 0 0 0; color:var(--sa-muted)}
@@ -2954,6 +2981,100 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     return out;
   }
 
+  // src/core/coach.js
+  var MIN_GAMES_FOR_COACH = 10;
+  var pc = (x) => Math.round(x * 100) + "%";
+  var games = (n) => `${n} game${n === 1 ? "" : "s"}`;
+  function coach(all, { minN = DEFAULT_MIN_SAMPLE, minMatchup = DEFAULT_MIN_MATCHUP, limit = 5 } = {}) {
+    const list = all || [];
+    const out = [];
+    const dec = list.filter(isDecided);
+    const rec2 = record(list);
+    const unreviewed = list.filter((g) => g.result === "loss" && !g.reviewed).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    if (unreviewed.length) {
+      out.push({
+        id: "review",
+        tone: "warn",
+        roomid: unreviewed[0].roomid,
+        title: `${unreviewed.length} loss${unreviewed.length === 1 ? "" : "es"} not reviewed yet`,
+        body: "Open your most recent loss, look at what the opponent brought, and write one sentence about what you would change. That habit improves results faster than any stat."
+      });
+    }
+    if (dec.length < MIN_GAMES_FOR_COACH) {
+      out.push({
+        id: "starter",
+        tone: "info",
+        title: `Play ${MIN_GAMES_FOR_COACH - dec.length} more game${MIN_GAMES_FOR_COACH - dec.length === 1 ? "" : "s"} to unlock team advice`,
+        body: `Win rates from ${games(dec.length)} swing too much to trust. Until then, review your games and read the Guide tab.`
+      });
+      return out.slice(0, limit);
+    }
+    const u = usage(list);
+    const opp = opposing(list);
+    let gap = null;
+    for (const r of u.rows) {
+      const nonN = r.win.n - r.leadWin.n;
+      if (r.leadWin.n < minN || nonN < minN) continue;
+      const diff = r.leadWin.rate - (r.win.w - r.leadWin.w) / nonN;
+      if (Math.abs(diff) >= 0.25 && (!gap || Math.abs(diff) > Math.abs(gap.diff))) gap = { r, diff, nonN, nonRate: (r.win.w - r.leadWin.w) / nonN };
+    }
+    if (gap) {
+      const better = gap.diff > 0;
+      out.push({
+        id: "lead-gap",
+        tone: "info",
+        title: `${gap.r.species} wins more ${better ? "when it leads" : "from the back"}`,
+        body: `${pc(better ? gap.r.leadWin.rate : gap.nonRate)} leading (${games(better ? gap.r.leadWin.n : gap.nonN)}) vs ${pc(better ? gap.nonRate : gap.r.leadWin.rate)} ${better ? "in the back" : "leading"} (${games(better ? gap.nonN : gap.r.leadWin.n)}). Try ${better ? "leading with it more often" : "keeping it in the back"}.`
+      });
+    }
+    const worst = bestWorst(opp.rows, { minN: minMatchup, limit: 1 }).worst[0];
+    if (worst && worst.rate <= 0.34) {
+      out.push({
+        id: "worst-matchup",
+        tone: "warn",
+        title: `You struggle against ${worst.species}`,
+        body: `${worst.w}-${worst.l} in ${games(worst.n)} when it was on their team. Check the Matchups tab and look at what they run with it.`
+      });
+    }
+    const drag = u.rows.filter((r) => r.brought >= minN && r.win.hi < 0.5).sort((a, b) => a.win.hi - b.win.hi)[0];
+    if (drag) {
+      out.push({
+        id: "weak-mon",
+        tone: "warn",
+        title: `${drag.species} is losing more than it wins`,
+        body: `${drag.win.w}-${drag.win.l} across ${games(drag.brought)} brought. Consider a different set, a different partner, or a swap.`
+      });
+    }
+    const bench = u.rows.filter((r) => r.on >= minN && r.brought === 0).sort((a, b) => b.on - a.on)[0];
+    if (bench) {
+      out.push({
+        id: "bench",
+        tone: "info",
+        title: `${bench.species} never gets brought`,
+        body: `It was on your team for ${games(bench.on)} and you never picked it. If it does not fit your plan, a replacement could help.`
+      });
+    }
+    const bl = bestLeads(list, { minN: Math.max(3, minN - 2), limit: 1 })[0];
+    if (bl && bl.rate >= 0.6 && bl.lo > 0.35) {
+      out.push({
+        id: "best-lead",
+        tone: "good",
+        title: `${bl.pair.join(" + ")} is your best lead`,
+        body: `${bl.w}-${bl.l} in ${games(bl.n)}. Use it when you are unsure.`
+      });
+    }
+    if (!out.some((i) => i.tone !== "info") && rec2.n >= MIN_GAMES_FOR_COACH) {
+      out.push({
+        id: "overall",
+        tone: rec2.rate >= 0.5 ? "good" : "info",
+        title: `${rec2.w}-${rec2.l} overall (${pc(rec2.rate)})`,
+        body: "No clear weak spot stands out yet. Keep reviewing losses and the patterns will show up."
+      });
+    }
+    const order = { warn: 0, info: 1, good: 2 };
+    return out.sort((a, b) => order[a.tone] - order[b.tone]).slice(0, limit);
+  }
+
   // src/ui/views/games.js
   var SORTS = [["new", "Newest first"], ["old", "Oldest first"], ["result", "Result"], ["opp", "Opponent"]];
   function oppName(g) {
@@ -3007,6 +3128,22 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
       g.notes ? h("div", { class: "sa-sub", style: "margin-top:4px", text: g.notes.length > 140 ? g.notes.slice(0, 140) + "..." : g.notes }) : null
     );
   }
+  function coachCard(c) {
+    const items = coach(c.games, { minN: c.minN, minMatchup: c.minMatchup });
+    if (!items.length) return null;
+    return h(
+      "div",
+      { class: "sa-card sa-coach" },
+      h("b", { text: "What to work on" }),
+      items.map((i) => h(
+        "div",
+        { class: "sa-coach-item sa-coach-" + i.tone },
+        h("div", { class: "sa-title", text: i.title }),
+        h("div", { class: "sa-sub", text: i.body }),
+        i.roomid ? btn("Open that game", () => c.actions.openGame(i.roomid)) : null
+      ))
+    );
+  }
   function renderGames(c) {
     if (c.state.detail) return renderGameDetail(c);
     if (!c.all.length) {
@@ -3034,6 +3171,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
       "div",
       {},
       tiles,
+      coachCard(c),
       h("div", { class: "sa-row", style: "margin-bottom:6px" }, sort, h("span", { class: "sa-sub", text: `${c.games.length} games` })),
       h("ul", { class: "sa-list" }, shown.slice(0, cap).map((g) => gameCard(g, c))),
       shown.length > cap ? h("div", { style: "margin-top:8px;text-align:center" }, btn(`Show ${Math.min(50, shown.length - cap)} more`, () => {
@@ -3461,7 +3599,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
   };
   var isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   async function exportAll(repo) {
-    const games = (await repo.listGames()).map((g) => {
+    const games2 = (await repo.listGames()).map((g) => {
       const out = { ...g };
       if (g.rawLog !== void 0) {
         if (g.rawEnc === "gzip") {
@@ -3476,7 +3614,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     return {
       schemaVersion: SCHEMA_VERSION,
       exportedAt: Date.now(),
-      games,
+      games: games2,
       sets: await repo.listSets(),
       teams: await repo.listTeams(),
       settings: await repo.listSettings()
@@ -3510,7 +3648,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     checkList(data, "sets", "id");
     checkList(data, "teams", "id");
     checkList(data, "settings", "name");
-    const games = data.games.map((g) => {
+    const games2 = data.games.map((g) => {
       if (g.rawLog === void 0) return { ...g };
       if (typeof g.rawLog !== "string") throw new ImportError(`Invalid import: games "${g.roomid}" has a non-string rawLog`);
       if (g.rawEnc === "gzip-base64") {
@@ -3528,7 +3666,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
       if (g.rawEnc !== "plain") throw new ImportError(`Invalid import: games "${g.roomid}" has unknown rawEnc "${g.rawEnc}"`);
       return { ...g };
     });
-    return { games, sets: data.sets, teams: data.teams, settings: data.settings };
+    return { games: games2, sets: data.sets, teams: data.teams, settings: data.settings };
   }
   function mergeTeam(existing, incoming) {
     const out = mergeRecords(existing, incoming, USER_FIELDS.teams);
@@ -3750,8 +3888,8 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     }
     async function loadData() {
       try {
-        const [games, sets] = await Promise.all([repo.listGames(), repo.listSets()]);
-        data.all = games.map(stripRaw);
+        const [games2, sets] = await Promise.all([repo.listGames(), repo.listSets()]);
+        data.all = games2.map(stripRaw);
         data.setRecords = new Map(sets.map((s) => [s.id, s]));
         data.allSets = buildSets(data.all);
         data.formats = listFormats(data.all);
@@ -3841,15 +3979,15 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
       const view = VIEWS.find((v) => v.id === state.view) || VIEWS[0];
       const query = toQuery(state.filters);
       if (query.team === CURRENT_TEAM) query.team = data.teams.length ? data.teams[0].key : "";
-      const games = filterGames(data.all, query);
-      const ids = new Set(games.filter((g) => g.setId).map((g) => g.setId));
+      const games2 = filterGames(data.all, query);
+      const ids = new Set(games2.filter((g) => g.setId).map((g) => g.setId));
       return {
         state,
         view,
         repo,
         actions: { ...actions, setView },
         all: data.all,
-        games,
+        games: games2,
         allSets: data.allSets,
         sets: data.allSets.filter((s) => ids.has(s.id)),
         setRecords: data.setRecords,
@@ -3985,7 +4123,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
   }
 
   // src/main.js
-  var VERSION = true ? "0.2.0" : "dev";
+  var VERSION = true ? "0.3.0" : "dev";
   var repoPromise = null;
   var capture = null;
   var app = null;
