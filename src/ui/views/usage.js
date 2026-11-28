@@ -1,5 +1,5 @@
 // Usage: my-team Pokemon (brought, win%, lead, mega/tera) and lead pairs.
-import { h, btn, iconRow, pokeIcon, stat, winRate, emptyState, pct } from '../components.js';
+import { h, btn, iconRow, pokeIcon, stat, winRate, emptyState, pct, tip } from '../components.js';
 import { usage, mostCommonLeads, bestLeads, summary, listTeams } from '../../core/stats.js';
 
 const SORTS = [['used', 'Most brought'], ['win', 'Win rate (Wilson low bound)'], ['lead', 'Most led'], ['name', 'Name']];
@@ -13,7 +13,7 @@ function sortRows(rows, how) {
 }
 
 function cell(label, ...value) {
-	return h('div', {}, h('div', { class: 'sa-cell-label', text: label }), h('div', { class: 'sa-cell-val' }, value));
+	return h('div', {}, h('div', { class: 'sa-cell-label' }, tip(label)), h('div', { class: 'sa-cell-val' }, value));
 }
 
 function monCard(r, c, flags) {

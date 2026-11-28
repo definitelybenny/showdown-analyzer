@@ -1,6 +1,7 @@
 // Small DOM helpers and shared widgets. No framework; data is only ever inserted with textContent / attributes.
 import { toID } from '../core/names.js';
 import { wilson, keyOf } from '../core/stats.js';
+import { lookup } from './glossary.js';
 
 let DOC = typeof document !== 'undefined' ? document : null;
 export function setDoc(doc) {
@@ -145,8 +146,14 @@ export function resultBadge(result) {
 	return h('span', { class: `sa-result sa-result-${result || 'unknown'}`, title: result || 'unknown', text: t });
 }
 
+/** Label text with a hover explanation when the glossary knows the term. */
+export function tip(label, key) {
+	const t = lookup(key || label);
+	return t ? h('span', { class: 'sa-tip', title: t.term + ': ' + t.def, tabindex: '0', text: label }) : h('span', { text: label });
+}
+
 export function stat(label, value, sub) {
-	return h('div', { class: 'sa-stat' }, h('div', { class: 'sa-stat-label', text: label }), h('div', { class: 'sa-stat-value' }, value), sub ? h('div', { class: 'sa-stat-sub' }, sub) : null);
+	return h('div', { class: 'sa-stat' }, h('div', { class: 'sa-stat-label' }, tip(label)), h('div', { class: 'sa-stat-value' }, value), sub ? h('div', { class: 'sa-stat-sub' }, sub) : null);
 }
 
 export function chip(text, props) {

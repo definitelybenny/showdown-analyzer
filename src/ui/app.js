@@ -21,6 +21,7 @@ import { renderSets } from './views/sets.js';
 import { renderUsage } from './views/usage.js';
 import { renderMatchups } from './views/matchups.js';
 import { renderMoves } from './views/moves.js';
+import { renderGuide } from './views/guide.js';
 import { renderSettings, DEFAULT_TRACKED_FORMATS } from './views/settings.js';
 
 export const SETTING_KEYS = {
@@ -37,6 +38,7 @@ export const VIEWS = [
 	{ id: 'usage', label: 'Usage', render: renderUsage, filters: true, reviewed: false },
 	{ id: 'matchups', label: 'Matchups', render: renderMatchups, filters: true, reviewed: false },
 	{ id: 'moves', label: 'Moves', render: renderMoves, filters: true, reviewed: false },
+	{ id: 'guide', label: 'Guide', render: renderGuide, filters: false },
 	{ id: 'settings', label: 'Settings', render: renderSettings, filters: false },
 ];
 

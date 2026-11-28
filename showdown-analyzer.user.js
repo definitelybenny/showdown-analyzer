@@ -1002,7 +1002,7 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     return String(name).split("-")[0];
   }
   function makeNamer(dex) {
-    function lookup(name) {
+    function lookup2(name) {
       if (!dex || !dex.species || isWildcard(name)) return null;
       try {
         const sp = dex.species.get(name);
@@ -1014,11 +1014,11 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     function baseSpecies(name) {
       name = String(name || "").trim();
       if (isWildcard(name)) return baseByString(name.slice(0, -2));
-      const sp = lookup(name);
+      const sp = lookup2(name);
       return sp ? sp.baseSpecies || sp.name : baseByString(name);
     }
     function dexNum(name) {
-      const sp = lookup(name);
+      const sp = lookup2(name);
       return sp ? sp.num : 0;
     }
     function analyticsKey(name) {
@@ -2540,6 +2540,40 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     return out.sort((a, b) => b.ts - a.ts);
   }
 
+  // src/ui/glossary.js
+  var GLOSSARY = [
+    ["bo3", "Best of 3", "A set of up to three games. The first player to win two wins the set. Tournament and ladder Bo3 formats use it so one bad game does not decide everything."],
+    ["ots", "Open team sheet (OTS)", "Both players can see each other's full team (items, abilities, moves, Tera type) before the battle. The Analyzer saves the sheet so you can study what you faced."],
+    ["brought", "Brought", 'The Pokemon you actually took into a battle (VGC: you choose 4 of your 6). "Brought 7/10" means you brought it in 7 of the 10 games where it was on your team.'],
+    ["lead", "Lead", "The two Pokemon you start the battle with. Your lead decides the first turns, so it matters a lot in doubles."],
+    ["lead win", "Lead win rate", "Your win rate in games where that Pokemon was in your starting two."],
+    ["mega", "Mega Evolution", 'A once-per-battle transformation that needs a held Mega Stone. "Mega win" is your win rate in games you Mega Evolved that Pokemon.'],
+    ["mega win", "Mega win rate", "Your win rate in games where you Mega Evolved that Pokemon."],
+    ["tera", "Terastallization", 'A once-per-battle change of type (where the format allows it). "Tera win" is your win rate in games you Terastallized that Pokemon.'],
+    ["tera win", "Tera win rate", "Your win rate in games where you Terastallized that Pokemon."],
+    ["win rate", "Win rate", "Wins divided by decided games (wins + losses). Ties, forfeits-before-start and unfinished games are left out."],
+    ["record", "Record", "Wins-losses over the games that match your current filters."],
+    ["decided", "Decided games", "Games with a clear win or loss. Only these are counted in win rates and usage."],
+    ["n", "Sample size (N)", "How many games a number is based on. With few games a win rate swings wildly: 2-0 is 100% but tells you almost nothing."],
+    ["low n", "Low sample", "Faded numbers are based on fewer games than the threshold in Settings. Treat them as a hint, not a fact."],
+    ["interval", "95% interval", 'The range your true win rate is likely to be in, given how many games you played. A wide range means "not enough games to tell".'],
+    ["wilson", "Wilson interval", "The method used for the 95% interval. It behaves sensibly with small samples. Sorting by its low bound ranks things by how sure we are, not just raw percentage."],
+    ["attendance", "Attendance", "How often an opposing Pokemon was brought when it was on their team."],
+    ["matchup", "Matchup", "How you do against a specific opposing Pokemon or team."],
+    ["reviewed", "Reviewed", "A checkbox you tick after studying a game. Reviewing losses is the fastest way to improve."],
+    ["rating", "Rating change", "How many ladder points the game moved your rating (Elo-style). Only rated games have one."]
+  ];
+  var BY_KEY = new Map(GLOSSARY.map(([k, term, def]) => [k, { term, def }]));
+  function lookup(label) {
+    return BY_KEY.get(String(label || "").trim().toLowerCase().replace(/[:?]+$/, "")) || null;
+  }
+  var READING_TIPS = [
+    ["Small numbers lie", 'A 100% win rate over 2 games is noise. Look for the faded "low N" marker and wait for at least 5 games before changing your team.'],
+    ["Compare, do not judge", "A Pokemon with a low win rate might just be the one you bring into your hardest matchups. Check Leads and Matchups before dropping it."],
+    ["Start with your losses", "Open a lost game, scan the opposing team sheet, and ask: what did I not expect? Tick Reviewed and write one sentence in Notes."],
+    ["Change one thing at a time", "Use the My team filter to compare versions of your team. If you change three things, you will not know which one helped."]
+  ];
+
   // src/ui/components.js
   var DOC = typeof document !== "undefined" ? document : null;
   function setDoc(doc) {
@@ -2653,8 +2687,12 @@ box-shadow:0 1px 5px rgba(0,0,0,.35)}
     const t = result === "win" ? "W" : result === "loss" ? "L" : result === "tie" ? "T" : "?";
     return h("span", { class: `sa-result sa-result-${result || "unknown"}`, title: result || "unknown", text: t });
   }
+  function tip(label, key) {
+    const t = lookup(key || label);
+    return t ? h("span", { class: "sa-tip", title: t.term + ": " + t.def, tabindex: "0", text: label }) : h("span", { text: label });
+  }
   function stat(label, value, sub) {
-    return h("div", { class: "sa-stat" }, h("div", { class: "sa-stat-label", text: label }), h("div", { class: "sa-stat-value" }, value), sub ? h("div", { class: "sa-stat-sub" }, sub) : null);
+    return h("div", { class: "sa-stat" }, h("div", { class: "sa-stat-label" }, tip(label)), h("div", { class: "sa-stat-value" }, value), sub ? h("div", { class: "sa-stat-sub" }, sub) : null);
   }
   function chip(text, props) {
     return h("span", { class: "sa-chip", ...props || {} }, text);
@@ -2711,6 +2749,9 @@ ${R} .sa-nav{display:flex; gap:4px; overflow-x:auto; padding-bottom:4px; margin-
 ${R} .sa-tab{flex:0 0 auto}
 ${R} .sa-status{display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11px; color:var(--sa-muted); margin:2px 0 6px}
 ${R} .sa-live{color:var(--sa-accent); font-weight:bold}
+${R} .sa-tip{border-bottom:1px dotted var(--sa-muted); cursor:help}
+${R} .sa-glossary dt{font-weight:bold; margin-top:8px}
+${R} .sa-glossary dd{margin:2px 0 0 0; color:var(--sa-muted)}
 ${R} .sa-banner{background:var(--sa-warn-bg); border:1px solid var(--sa-border); border-radius:4px; padding:6px 8px; margin:6px 0; font-size:11px}
 
 /* filters */
@@ -3172,7 +3213,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     return l;
   }
   function cell(label, ...value) {
-    return h("div", {}, h("div", { class: "sa-cell-label", text: label }), h("div", { class: "sa-cell-val" }, value));
+    return h("div", {}, h("div", { class: "sa-cell-label" }, tip(label)), h("div", { class: "sa-cell-val" }, value));
   }
   function monCard(r, c, flags) {
     const minN = c.minN;
@@ -3390,6 +3431,24 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
         c.state.ui.movesCap = cap + 20;
         c.actions.render();
       })) : null
+    );
+  }
+
+  // src/ui/views/guide.js
+  function renderGuide() {
+    return h(
+      "div",
+      {},
+      h("h3", { class: "sa-h3", text: "Getting started" }),
+      h("ol", {}, [
+        "Play VGC games on Showdown while logged in. They are saved automatically.",
+        "After a loss, open it in Games, look at what they brought, tick Reviewed and add a note.",
+        "After about 10 games, check Usage and Matchups for patterns."
+      ].map((t) => h("li", { text: t }))),
+      h("h3", { class: "sa-h3", text: "How to read the numbers" }),
+      h("ul", {}, READING_TIPS.map(([a, b]) => h("li", {}, h("b", { text: a + ". " }), b))),
+      h("h3", { class: "sa-h3", text: "Glossary" }),
+      h("dl", { class: "sa-glossary" }, GLOSSARY.map(([, term, def]) => [h("dt", { text: term }), h("dd", { text: def })]))
     );
   }
 
@@ -3643,6 +3702,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     { id: "usage", label: "Usage", render: renderUsage, filters: true, reviewed: false },
     { id: "matchups", label: "Matchups", render: renderMatchups, filters: true, reviewed: false },
     { id: "moves", label: "Moves", render: renderMoves, filters: true, reviewed: false },
+    { id: "guide", label: "Guide", render: renderGuide, filters: false },
     { id: "settings", label: "Settings", render: renderSettings, filters: false }
   ];
   var stripRaw = (g) => {
