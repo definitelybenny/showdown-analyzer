@@ -47,6 +47,13 @@ ${R} .sa-coach{margin:8px 0}
 ${R} .sa-coach-item{margin-top:8px; padding-left:8px; border-left:3px solid var(--sa-border)}
 ${R} .sa-coach-warn{border-left-color:#c0792a}
 ${R} .sa-coach-good{border-left-color:#3a8f4a}
+${R} .sa-timeline{list-style:none; margin:4px 0; padding:0}
+${R} .sa-tl{display:flex; gap:8px; padding:3px 0 3px 8px; border-left:3px solid var(--sa-border); font-size:12px}
+${R} .sa-tl-turn{flex:0 0 28px; color:var(--sa-muted); font-weight:bold}
+${R} .sa-tl-good{border-left-color:#3a8f4a}
+${R} .sa-tl-bad{border-left-color:#c0392b}
+${R} .sa-tl-warn{border-left-color:#c0792a}
+${R} .sa-tl-info{color:var(--sa-muted)}
 ${R} .sa-tip{border-bottom:1px dotted var(--sa-muted); cursor:help}
 ${R} .sa-glossary dt{font-weight:bold; margin-top:8px}
 ${R} .sa-glossary dd{margin:2px 0 0 0; color:var(--sa-muted)}

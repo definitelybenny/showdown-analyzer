@@ -1,7 +1,7 @@
 // Shared constants and the shape of a parsed game.
 
 /** Bump when parser output changes so stored raw logs can be re-parsed. */
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
 
 export const SIDES = ['p1', 'p2'];
 
@@ -20,6 +20,7 @@ export const SIDES = ['p1', 'p2'];
  *   mega:   {p1:[{species,forme,stone}], p2:[...]},
  *   tera:   {p1:[{species,type}], p2:[...]},
  *   moves:  {p1:{species:{move:count}}, p2:{...}},
+ *   events: [{turn, type, side, mon, ...}],   // timeline: faint, protect, weather, field, side, tera, mega, switch
  *   turns, winner: null | {side,name}, tie,
  *   end: 'win' | 'forfeit' | 'inactivity' | 'tie' | 'incomplete', forfeiter: null | side,
  *   ratings: {p1: null | {name,before,after}, p2: ...},
@@ -45,6 +46,7 @@ export function newParsedGame() {
 		mega: { p1: [], p2: [] },
 		tera: { p1: [], p2: [] },
 		moves: { p1: {}, p2: {} },
+		events: [],
 		turns: 0,
 		winner: null,
 		tie: false,

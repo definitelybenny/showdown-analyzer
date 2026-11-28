@@ -1,6 +1,6 @@
 {
   "name": "showdown-analyzer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Tampermonkey userscript: battle recorder/analyzer tab for Pokemon Showdown",
   "type": "module",

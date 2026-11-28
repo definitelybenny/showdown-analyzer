@@ -5,6 +5,9 @@ import { unpackTeam } from './teams.js';
 
 const RATING_RE = /^(.+?)'s rating: (\d+) &rarr; <strong>(\d+)<\/strong>/;
 const SLOT_LETTERS = 'abcd';
+const MAX_EVENTS = 400;
+const PROTECT_MOVES = new Set(['Protect', 'Detect', 'Spiky Shield', "King's Shield", 'Baneful Bunker', 'Silk Trap', 'Burning Bulwark', 'Obstruct', 'Max Guard', 'Wide Guard', 'Quick Guard', 'Mat Block', 'Crafty Shield']);
+const clean = t => String(t || '').replace(/^(move|ability|item): /, '');
 
 function unescapeHtml(text) {
 	return String(text)
@@ -41,6 +44,8 @@ export class LogParser {
 		this.g = newParsedGame();
 		this.started = false;
 		this.pendingEnd = null;
+		this.cause = null;
+		this.lastMove = null;
 		this.scoreHtml = null;
 		this.resetSides();
 	}
@@ -185,12 +190,20 @@ export class LogParser {
 			case 'drag':
 			case 'replace': return this.switchIn(a[0], a[1], a[2]);
 			case 'detailschange': return this.detailsChange(a[1], a[2]);
-			case '-mega': return this.noteMega(a[1], null, a[3]);
+			case '-mega': this.event('mega', a[1], { forme: a[2] || '' }); return this.noteMega(a[1], null, a[3]);
 			case '-terastallize': {
 				const r = this.identIdx(a[1]);
 				if (r) this.st[r.side].tera.set(r.idx, a[2] || '');
+				this.event('tera', a[1], { teraType: a[2] || '' });
 				return;
 			}
+			case 'faint': return this.faint(a[1]);
+			case '-damage': return this.damage(a[1], a.slice(3));
+			case '-weather': return this.weather(a[1], a.slice(2));
+			case '-fieldstart':
+			case '-fieldend': return this.fieldEvent('field', a[0] === '-fieldstart', null, a[1], a.slice(2));
+			case '-sidestart':
+			case '-sideend': return this.fieldEvent('side', a[0] === '-sidestart', String(a[1] || '').slice(0, 2), a[2], a.slice(3));
 			case 'swap': return this.swap(a[1], Number(a[2]));
 			case 'move': return this.move(a[1], a[2], a.slice(4));
 			case 'turn': g.turns = Math.max(g.turns, Number(a[1]) || 0); return;
@@ -243,6 +256,77 @@ export class LogParser {
 		});
 	}
 
+	// ---- timeline events -----------------------------------------------------
+
+	/** Push a timeline event for the Pokemon `ident` (or a bare side). Capped so a runaway log stays small. */
+	event(type, ident, extra) {
+		const ev = this.g.events;
+		if (ev.length >= MAX_EVENTS) return;
+		const e = { turn: this.g.turns, type };
+		if (ident) {
+			const r = this.identIdx(ident);
+			if (!r) return;
+			e.side = r.side;
+			e.mon = this.speciesOf(r.side, r.idx);
+		}
+		ev.push(Object.assign(e, extra || {}));
+	}
+
+	faint(ident) {
+		const r = this.identIdx(ident);
+		if (!r) return;
+		const extra = {};
+		const cause = this.cause;
+		const last = this.lastMove;
+		if (cause && cause.side === r.side && cause.idx === r.idx && cause.turn === this.g.turns) extra.from = cause.text;
+		else if (last && last.side !== r.side && last.turn === this.g.turns) {
+			extra.by = last.mon;
+			extra.move = last.move;
+		}
+		this.event('faint', ident, extra);
+		this.cause = null;
+	}
+
+	damage(ident, rest) {
+		const from = rest.find(x => x.indexOf('[from]') === 0);
+		const r = this.identIdx(ident);
+		if (!from || !r) return;
+		this.cause = { side: r.side, idx: r.idx, turn: this.g.turns, text: clean(from.slice(6).trim()) };
+	}
+
+	weather(name, rest) {
+		if (rest.indexOf('[upkeep]') >= 0 || !name) return;
+		const of = rest.find(x => x.indexOf('[of]') === 0);
+		const from = rest.find(x => x.indexOf('[from]') === 0);
+		const extra = { name };
+		if (from) extra.from = clean(from.slice(6).trim());
+		if (of) {
+			const r = this.identIdx(of.slice(4).trim());
+			if (r) {
+				extra.side = r.side;
+				extra.mon = this.speciesOf(r.side, r.idx);
+			}
+		}
+		this.event('weather', null, extra);
+	}
+
+	fieldEvent(type, on, side, name, rest) {
+		if (!name) return;
+		const extra = { name: clean(name), on };
+		if (side === 'p1' || side === 'p2') extra.side = side;
+		const of = rest.find(x => x.indexOf('[of]') === 0);
+		const from = rest.find(x => x.indexOf('[from]') === 0);
+		if (from) extra.from = clean(from.slice(6).trim());
+		if (of) {
+			const r = this.identIdx(of.slice(4).trim());
+			if (r) {
+				extra.side = type === 'field' ? r.side : extra.side;
+				extra.mon = this.speciesOf(r.side, r.idx);
+			}
+		}
+		this.event(type, null, extra);
+	}
+
 	switchIn(kind, ident, details) {
 		const p = parseIdent(ident);
 		if (!p) return;
@@ -250,6 +334,7 @@ export class LogParser {
 		if (!d.species) return;
 		const s = this.st[p.side];
 		const idx = this.entryFor(p.side, d.species, d);
+		if (kind === 'switch' && this.g.turns > 0) this.event('switch', ident);
 		if (p.slot) s.slots[p.slot] = idx;
 		s.nickMap.set(p.nick, idx);
 		s.nickOf[idx] = p.nick;
@@ -307,6 +392,8 @@ export class LogParser {
 		if (!r) return;
 		const bySpecies = this.g.moves[r.side];
 		const species = this.speciesOf(r.side, r.idx);
+		this.lastMove = { side: r.side, mon: species, move, turn: this.g.turns };
+		if (PROTECT_MOVES.has(move)) this.event('protect', ident, { move });
 		const m = bySpecies[species] || (bySpecies[species] = {});
 		m[move] = (m[move] || 0) + 1;
 	}

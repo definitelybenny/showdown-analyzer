@@ -2,6 +2,7 @@
 import { h, btn, iconRow, pokeIcon, resultBadge, stat, winRate, emptyState, fmtDate, fmtDateTime, shortFormat, replayUrl, pct } from '../components.js';
 import { summary, keyOf } from '../../core/stats.js';
 import { coach } from '../../core/coach.js';
+import { keyMoments, hasTimeline } from '../../core/timeline.js';
 
 const SORTS = [['new', 'Newest first'], ['old', 'Oldest first'], ['result', 'Result'], ['opp', 'Opponent']];
 
@@ -163,6 +164,21 @@ function teamSheet(g, s, label) {
 	);
 }
 
+function momentsCard(g) {
+	if (!hasTimeline(g)) {
+		return h('div', { class: 'sa-banner', text: 'No turn-by-turn data for this game yet. It is rebuilt from the saved log when the Analyzer next starts, or use Settings > Reparse all games.' });
+	}
+	const k = keyMoments(g);
+	const kos = k.summary.kos;
+	return h(
+		'div',
+		{},
+		h('h3', { class: 'sa-h3' }, 'Key moments', h('span', { class: 'sa-h3-sub', text: `KOs: you ${kos.me}, them ${kos.opp}` })),
+		k.prompts.length ? h('div', { class: 'sa-card sa-coach' }, h('b', { text: 'Questions to ask yourself' }), h('ul', {}, k.prompts.map(p => h('li', { text: p })))) : null,
+		h('ul', { class: 'sa-timeline' }, k.moments.map(m => h('li', { class: 'sa-tl sa-tl-' + m.tone }, h('span', { class: 'sa-tl-turn', text: 'T' + m.turn }), h('span', { text: m.text })))),
+	);
+}
+
 export function renderGameDetail(c) {
 	const g = c.all.find(x => x.roomid === c.state.detail);
 	if (!g) {
@@ -195,6 +211,7 @@ export function renderGameDetail(c) {
 			h('div', { class: 'sa-row', style: 'margin-top:6px' }, url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: 'Open replay' }) : null, c.actions.saveReplay ? btn('Save replay', () => c.actions.saveReplay(g), { class: 'sa-small', title: 'Runs /savereplay in the battle room if it is still open' }) : null),
 		),
 		h('div', { class: 'sa-sheets', style: 'margin-top:8px' }, teamSheet(g, me, 'Me'), teamSheet(g, opp, 'Opponent')),
+		momentsCard(g),
 		h('h3', { class: 'sa-h3', text: 'Notes' }),
 		notes,
 		h('label', { class: 'sa-field sa-check', style: 'margin-top:6px' }, reviewed, h('span', { text: 'Reviewed' })),

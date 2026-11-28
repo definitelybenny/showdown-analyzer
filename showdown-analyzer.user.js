@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Showdown Analyzer
 // @namespace    showdown-analyzer
-// @version      0.3.0
+// @version      0.4.0
 // @description  Records and analyzes VGC battles inside Pokemon Showdown
 // @match        https://play.pokemonshowdown.com/*
 // @run-at       document-start
@@ -958,7 +958,7 @@
   }
 
   // src/core/schema.js
-  var PARSER_VERSION = 1;
+  var PARSER_VERSION = 2;
   var SIDES = ["p1", "p2"];
   function newParsedGame() {
     return {
@@ -978,6 +978,7 @@
       mega: { p1: [], p2: [] },
       tera: { p1: [], p2: [] },
       moves: { p1: {}, p2: {} },
+      events: [],
       turns: 0,
       winner: null,
       tie: false,
@@ -1138,6 +1139,9 @@
   // src/core/parser.js
   var RATING_RE = /^(.+?)'s rating: (\d+) &rarr; <strong>(\d+)<\/strong>/;
   var SLOT_LETTERS = "abcd";
+  var MAX_EVENTS = 400;
+  var PROTECT_MOVES = /* @__PURE__ */ new Set(["Protect", "Detect", "Spiky Shield", "King's Shield", "Baneful Bunker", "Silk Trap", "Burning Bulwark", "Obstruct", "Max Guard", "Wide Guard", "Quick Guard", "Mat Block", "Crafty Shield"]);
+  var clean = (t) => String(t || "").replace(/^(move|ability|item): /, "");
   function unescapeHtml(text) {
     return String(text).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#x2f;/gi, "/").replace(/&amp;/g, "&");
   }
@@ -1166,6 +1170,8 @@
       this.g = newParsedGame();
       this.started = false;
       this.pendingEnd = null;
+      this.cause = null;
+      this.lastMove = null;
       this.scoreHtml = null;
       this.resetSides();
     }
@@ -1320,12 +1326,26 @@
         case "detailschange":
           return this.detailsChange(a[1], a[2]);
         case "-mega":
+          this.event("mega", a[1], { forme: a[2] || "" });
           return this.noteMega(a[1], null, a[3]);
         case "-terastallize": {
           const r = this.identIdx(a[1]);
           if (r) this.st[r.side].tera.set(r.idx, a[2] || "");
+          this.event("tera", a[1], { teraType: a[2] || "" });
           return;
         }
+        case "faint":
+          return this.faint(a[1]);
+        case "-damage":
+          return this.damage(a[1], a.slice(3));
+        case "-weather":
+          return this.weather(a[1], a.slice(2));
+        case "-fieldstart":
+        case "-fieldend":
+          return this.fieldEvent("field", a[0] === "-fieldstart", null, a[1], a.slice(2));
+        case "-sidestart":
+        case "-sideend":
+          return this.fieldEvent("side", a[0] === "-sidestart", String(a[1] || "").slice(0, 2), a[2], a.slice(3));
         case "swap":
           return this.swap(a[1], Number(a[2]));
         case "move":
@@ -1382,6 +1402,71 @@
         return out;
       });
     }
+    // ---- timeline events -----------------------------------------------------
+    /** Push a timeline event for the Pokemon `ident` (or a bare side). Capped so a runaway log stays small. */
+    event(type, ident, extra) {
+      const ev = this.g.events;
+      if (ev.length >= MAX_EVENTS) return;
+      const e = { turn: this.g.turns, type };
+      if (ident) {
+        const r = this.identIdx(ident);
+        if (!r) return;
+        e.side = r.side;
+        e.mon = this.speciesOf(r.side, r.idx);
+      }
+      ev.push(Object.assign(e, extra || {}));
+    }
+    faint(ident) {
+      const r = this.identIdx(ident);
+      if (!r) return;
+      const extra = {};
+      const cause = this.cause;
+      const last = this.lastMove;
+      if (cause && cause.side === r.side && cause.idx === r.idx && cause.turn === this.g.turns) extra.from = cause.text;
+      else if (last && last.side !== r.side && last.turn === this.g.turns) {
+        extra.by = last.mon;
+        extra.move = last.move;
+      }
+      this.event("faint", ident, extra);
+      this.cause = null;
+    }
+    damage(ident, rest) {
+      const from = rest.find((x) => x.indexOf("[from]") === 0);
+      const r = this.identIdx(ident);
+      if (!from || !r) return;
+      this.cause = { side: r.side, idx: r.idx, turn: this.g.turns, text: clean(from.slice(6).trim()) };
+    }
+    weather(name, rest) {
+      if (rest.indexOf("[upkeep]") >= 0 || !name) return;
+      const of = rest.find((x) => x.indexOf("[of]") === 0);
+      const from = rest.find((x) => x.indexOf("[from]") === 0);
+      const extra = { name };
+      if (from) extra.from = clean(from.slice(6).trim());
+      if (of) {
+        const r = this.identIdx(of.slice(4).trim());
+        if (r) {
+          extra.side = r.side;
+          extra.mon = this.speciesOf(r.side, r.idx);
+        }
+      }
+      this.event("weather", null, extra);
+    }
+    fieldEvent(type, on, side2, name, rest) {
+      if (!name) return;
+      const extra = { name: clean(name), on };
+      if (side2 === "p1" || side2 === "p2") extra.side = side2;
+      const of = rest.find((x) => x.indexOf("[of]") === 0);
+      const from = rest.find((x) => x.indexOf("[from]") === 0);
+      if (from) extra.from = clean(from.slice(6).trim());
+      if (of) {
+        const r = this.identIdx(of.slice(4).trim());
+        if (r) {
+          extra.side = type === "field" ? r.side : extra.side;
+          extra.mon = this.speciesOf(r.side, r.idx);
+        }
+      }
+      this.event(type, null, extra);
+    }
     switchIn(kind, ident, details) {
       const p = parseIdent(ident);
       if (!p) return;
@@ -1389,6 +1474,7 @@
       if (!d.species) return;
       const s = this.st[p.side];
       const idx = this.entryFor(p.side, d.species, d);
+      if (kind === "switch" && this.g.turns > 0) this.event("switch", ident);
       if (p.slot) s.slots[p.slot] = idx;
       s.nickMap.set(p.nick, idx);
       s.nickOf[idx] = p.nick;
@@ -1440,6 +1526,8 @@
       if (!r) return;
       const bySpecies = this.g.moves[r.side];
       const species = this.speciesOf(r.side, r.idx);
+      this.lastMove = { side: r.side, mon: species, move, turn: this.g.turns };
+      if (PROTECT_MOVES.has(move)) this.event("protect", ident, { move });
       const m = bySpecies[species] || (bySpecies[species] = {});
       m[move] = (m[move] || 0) + 1;
     }
@@ -2776,6 +2864,13 @@ ${R} .sa-coach{margin:8px 0}
 ${R} .sa-coach-item{margin-top:8px; padding-left:8px; border-left:3px solid var(--sa-border)}
 ${R} .sa-coach-warn{border-left-color:#c0792a}
 ${R} .sa-coach-good{border-left-color:#3a8f4a}
+${R} .sa-timeline{list-style:none; margin:4px 0; padding:0}
+${R} .sa-tl{display:flex; gap:8px; padding:3px 0 3px 8px; border-left:3px solid var(--sa-border); font-size:12px}
+${R} .sa-tl-turn{flex:0 0 28px; color:var(--sa-muted); font-weight:bold}
+${R} .sa-tl-good{border-left-color:#3a8f4a}
+${R} .sa-tl-bad{border-left-color:#c0392b}
+${R} .sa-tl-warn{border-left-color:#c0792a}
+${R} .sa-tl-info{color:var(--sa-muted)}
 ${R} .sa-tip{border-bottom:1px dotted var(--sa-muted); cursor:help}
 ${R} .sa-glossary dt{font-weight:bold; margin-top:8px}
 ${R} .sa-glossary dd{margin:2px 0 0 0; color:var(--sa-muted)}
@@ -3075,6 +3170,92 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     return out.sort((a, b) => order[a.tone] - order[b.tone]).slice(0, limit);
   }
 
+  // src/core/timeline.js
+  var WEATHER = {
+    RainDance: "Rain",
+    PrimordialSea: "Heavy rain",
+    SunnyDay: "Sun",
+    DesolateLand: "Harsh sun",
+    Sandstorm: "Sandstorm",
+    Hail: "Hail",
+    Snow: "Snow",
+    Snowscape: "Snow",
+    DeltaStream: "Strong winds",
+    none: "Clear skies"
+  };
+  var PROTECTS = /* @__PURE__ */ new Set(["Protect", "Detect", "Spiky Shield", "King's Shield", "Baneful Bunker", "Silk Trap", "Burning Bulwark", "Obstruct", "Max Guard"]);
+  function hasTimeline(g) {
+    return !!g && Array.isArray(g.events) && g.events.length > 0;
+  }
+  function keyMoments(g) {
+    const me = g.side || "p1";
+    const events = g && g.events || [];
+    const who = (side2, mon) => side2 === me ? `your ${mon}` : `their ${mon}`;
+    const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    const moments = [];
+    const add = (e, tone, kind, text) => moments.push({ turn: e.turn, tone, kind, text });
+    const faints = { me: 0, opp: 0 };
+    let diff = 0;
+    let firstBlood = null;
+    let swing = null;
+    const protectTurns = /* @__PURE__ */ new Map();
+    for (const e of events) {
+      const mine = e.side === me;
+      if (e.type === "faint") {
+        const cause = e.from ? ` (${e.from})` : e.by ? ` (to ${e.by === e.mon ? "itself" : (mine ? "their " : "your ") + e.by}'s ${e.move})` : "";
+        if (mine) faints.me++;
+        else faints.opp++;
+        const prev = diff;
+        diff += mine ? -1 : 1;
+        if (!firstBlood) firstBlood = { turn: e.turn, mine, mon: e.mon };
+        if (prev <= 0 && diff > 0) swing = { turn: e.turn, side: "me" };
+        else if (prev >= 0 && diff < 0) swing = { turn: e.turn, side: "opp" };
+        add(e, mine ? "bad" : "good", "faint", `${cap(who(e.side, e.mon))} fainted${cause}.`);
+      } else if (e.type === "protect") {
+        const key = e.side + "/" + e.mon;
+        const last = protectTurns.get(key);
+        protectTurns.set(key, e.turn);
+        if (last !== void 0 && e.turn - last === 1) add(e, "warn", "protect", `${cap(who(e.side, e.mon))} used ${e.move} two turns in a row, so the second one probably failed.`);
+        else add(e, "info", "protect", `${cap(who(e.side, e.mon))} used ${e.move}.`);
+      } else if (e.type === "tera") {
+        add(e, "info", "tera", `${cap(who(e.side, e.mon))} Terastallized${e.teraType ? " into " + e.teraType : ""}.`);
+      } else if (e.type === "mega") {
+        add(e, "info", "mega", `${cap(who(e.side, e.mon))} Mega Evolved.`);
+      } else if (e.type === "weather") {
+        const name = WEATHER[e.name] || e.name;
+        const by = e.mon ? ` (${who(e.side, e.mon)}${e.from ? "'s " + e.from : ""})` : "";
+        add(e, "info", "weather", e.name === "none" ? "Weather ended." : `${name} started${by}.`);
+      } else if (e.type === "field") {
+        const by = e.mon ? ` (${who(e.side, e.mon)}${e.from ? "'s " + e.from : ""})` : "";
+        add(e, "info", "field", e.on ? `${e.name} started${by}.` : `${e.name} ended.`);
+      } else if (e.type === "side") {
+        const owner = e.side === me ? "your side" : "their side";
+        add(e, "info", "side", e.on ? `${e.name} went up on ${owner}.` : `${e.name} ended on ${owner}.`);
+      }
+    }
+    const summary2 = { kos: faints, firstBlood, swing, turns: g.turns || 0 };
+    return { moments, summary: summary2, prompts: reviewPrompts(g, events, { me, summary: summary2, who }) };
+  }
+  function reviewPrompts(g, events, { me, summary: summary2 }) {
+    const out = [];
+    const opp = me === "p1" ? "p2" : "p1";
+    const lost = g.result === "loss";
+    const fb = summary2.firstBlood;
+    if (fb && fb.mine && fb.turn <= 3) out.push(`You lost ${fb.mon} on turn ${fb.turn}. Was there a Protect, switch or different target that would have kept it alive for another turn?`);
+    if (fb && !fb.mine && lost) out.push(`You got the first KO (${fb.mon} on turn ${fb.turn}) but still lost. Where did the game turn around?`);
+    if (summary2.swing && summary2.swing.side === "opp") out.push(`They took the lead in KOs on turn ${summary2.swing.turn}. What was your plan going into that turn?`);
+    const myProtects = events.filter((e) => e.type === "protect" && e.side === me).length;
+    const sheet = g.teams && g.teams[me] || [];
+    const hasProtect = sheet.some((s) => (s.moves || []).some((m) => PROTECTS.has(m)));
+    if (lost && hasProtect && !myProtects && summary2.turns >= 4) out.push("Your team carries Protect but you never used it this game. Would it have bought you a turn?");
+    if (events.some((e) => e.type === "protect" && e.side === me && events.some((f) => f.type === "protect" && f.side === me && f.mon === e.mon && f.turn === e.turn + 1))) out.push("You protected the same Pokemon two turns in a row. The second Protect usually fails, so consider a different move.");
+    const sheetHasTera = sheet.some((s) => s.teraType);
+    if (lost && sheetHasTera && !events.some((e) => e.type === "tera" && e.side === me)) out.push("Your team sheet lists Tera types but you never Terastallized. Was there a turn where it would have saved a Pokemon or won a KO?");
+    const theirSpeed = events.find((e) => e.type === "side" && e.on && e.side === opp && e.name === "Tailwind" || e.type === "field" && e.on && e.name === "Trick Room" && e.side === opp);
+    if (lost && theirSpeed) out.push(`${theirSpeed.name} came up on their side on turn ${theirSpeed.turn}. Did you have a plan to deal with it (Fake Out, Taunt, Protect it out)?`);
+    return out.slice(0, 4);
+  }
+
   // src/ui/views/games.js
   var SORTS = [["new", "Newest first"], ["old", "Oldest first"], ["result", "Result"], ["opp", "Opponent"]];
   function oppName(g) {
@@ -3227,6 +3408,20 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
       }) : h("div", { class: "sa-sub", text: "No team data stored." })
     );
   }
+  function momentsCard(g) {
+    if (!hasTimeline(g)) {
+      return h("div", { class: "sa-banner", text: "No turn-by-turn data for this game yet. It is rebuilt from the saved log when the Analyzer next starts, or use Settings > Reparse all games." });
+    }
+    const k = keyMoments(g);
+    const kos = k.summary.kos;
+    return h(
+      "div",
+      {},
+      h("h3", { class: "sa-h3" }, "Key moments", h("span", { class: "sa-h3-sub", text: `KOs: you ${kos.me}, them ${kos.opp}` })),
+      k.prompts.length ? h("div", { class: "sa-card sa-coach" }, h("b", { text: "Questions to ask yourself" }), h("ul", {}, k.prompts.map((p) => h("li", { text: p })))) : null,
+      h("ul", { class: "sa-timeline" }, k.moments.map((m) => h("li", { class: "sa-tl sa-tl-" + m.tone }, h("span", { class: "sa-tl-turn", text: "T" + m.turn }), h("span", { text: m.text }))))
+    );
+  }
   function renderGameDetail(c) {
     const g = c.all.find((x) => x.roomid === c.state.detail);
     if (!g) {
@@ -3259,6 +3454,7 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
         h("div", { class: "sa-row", style: "margin-top:6px" }, url ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: "Open replay" }) : null, c.actions.saveReplay ? btn("Save replay", () => c.actions.saveReplay(g), { class: "sa-small", title: "Runs /savereplay in the battle room if it is still open" }) : null)
       ),
       h("div", { class: "sa-sheets", style: "margin-top:8px" }, teamSheet(g, me, "Me"), teamSheet(g, opp, "Opponent")),
+      momentsCard(g),
       h("h3", { class: "sa-h3", text: "Notes" }),
       notes,
       h("label", { class: "sa-field sa-check", style: "margin-top:6px" }, reviewed, h("span", { text: "Reviewed" }))
@@ -4123,14 +4319,33 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
   }
 
   // src/main.js
-  var VERSION = true ? "0.3.0" : "dev";
+  var VERSION = true ? "0.4.0" : "dev";
   var repoPromise = null;
   var capture = null;
   var app = null;
   var mountedRoot = null;
+  var staleDone = Promise.resolve();
   function getDex() {
     const w = typeof window !== "undefined" ? window : null;
     return w && w.Dex ? w.Dex : null;
+  }
+  async function reparseStale(repo) {
+    try {
+      const games2 = await repo.listGames();
+      if (!games2.some((g) => g.rawLog !== void 0 && (g.parserVersion || 0) < PARSER_VERSION)) return;
+      const dex = getDex();
+      await repo.reparseAll((raw, old) => {
+        const p = parseLog(raw, { me: old.me, dex: dex && dex.species ? dex : void 0 });
+        if (old.side && p.side !== old.side) {
+          p.side = old.side;
+          p.opp = old.opp || (old.side === "p1" ? "p2" : "p1");
+          p.result = p.tie ? "tie" : p.winner && p.winner.side ? p.winner.side === p.side ? "win" : "loss" : null;
+        }
+        return p;
+      });
+    } catch (err) {
+      console.error("[Showdown Analyzer] re-parse of older games failed", err);
+    }
   }
   function mount() {
     const root2 = getRoot();
@@ -4138,7 +4353,8 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     if (app && mountedRoot === root2) return;
     if (app) app.destroy();
     mountedRoot = root2;
-    repoPromise.then((repo) => {
+    repoPromise.then(async (repo) => {
+      await staleDone;
       if (mountedRoot !== root2) return;
       app = mountApp(root2, {
         repo,
@@ -4158,6 +4374,8 @@ ${R} .sa-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect
     window.__showdownAnalyzerLoaded = true;
     resetTabUrl();
     repoPromise = openRepo();
+    staleDone = repoPromise.then(reparseStale, () => {
+    });
     capture = startCapture({
       repo: repoPromise,
       host: { onMessage, getUserName, getMyTeams, getBattleLog },
